@@ -1,0 +1,83 @@
+
+name: Build Caddy on upstream changes
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check upstream versions
+        id: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/caddy-hetzner"
+
+          CADDY=$(docker buildx imagetools inspect --raw \
+            docker.io/library/caddy:latest | sha256sum | cut -d' ' -f1)
+
+          BUILDER=$(docker buildx imagetools inspect --raw \
+            docker.io/library/caddy:builder | sha256sum | cut -d' ' -f1)
+
+          HETZNER=$(curl -fsSL \
+            https://proxy.golang.org/github.com/caddy-dns/hetzner/v2/@latest \
+            | jq -er '.Version')
+
+          DOCKERFILE=$(sha256sum Dockerfile | cut -d' ' -f1)
+
+          FINGERPRINT=$(printf '%s\n' \
+            "$CADDY" "$BUILDER" "$HETZNER" "$DOCKERFILE" \
+            | sha256sum | cut -c1-20)
+
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
+
+          echo "Hetzner version: $HETZNER"
+          echo "Dependency fingerprint: $FINGERPRINT"
+
+          if docker buildx imagetools inspect \
+            "$IMAGE:deps-$FINGERPRINT" >/dev/null 2>&1; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Already built; skipping."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "New dependencies; building."
+          fi
+
+      - name: Build and publish
+        if: steps.upstream.outputs.changed == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          pull: true
+          no-cache: true
+          platforms: linux/amd64
+          tags: |
+            ${{ steps.upstream.outputs.image }}:latest
+            ${{ steps.upstream.outputs.image }}:deps-${{ steps.upstream.outputs.fingerprint }}
+            ${{ steps.upstream.outputs.image }}:run-${{ github.run_id }}-${{ github.run_attempt }}
