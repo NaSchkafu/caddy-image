@@ -55,12 +55,12 @@ jobs:
 
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "fingerprint=$FINGERPRINT" >> "$GITHUB_OUTPUT"
-          
-	  echo "Caddy digest:   $CADDY"
-	  echo "Builder digest: $BUILDER"
-	  echo "Hetzner:        $HETZNER"
-	  echo "Dockerfile:     $DOCKERFILE"
-	  echo "Fingerprint:    $FINGERPRINT"
+
+          echo "Caddy digest:   $CADDY"
+          echo "Builder digest: $BUILDER"
+          echo "Hetzner:        $HETZNER"
+          echo "Dockerfile:     $DOCKERFILE"
+          echo "Fingerprint:    $FINGERPRINT"
 
           if docker buildx imagetools inspect \
             "$IMAGE:deps-$FINGERPRINT" >/dev/null 2>&1; then
